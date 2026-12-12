@@ -5607,7 +5607,7 @@ static unsigned skipUntilMatchingRBrace(Parser &P, bool &HasPoundDirective,
   bool LastTokenWasFunc = false;
 
   while ((OpenBraces != 0 || OpenPoundIf != 0) && P.Tok.isNot(tok::eof)) {
-    // Detect 'func' followed by an operator identifier.
+    // Preserve the original recurrence, including malformed consecutive funcs.
     if (LastTokenWasFunc) {
       LastTokenWasFunc = false;
       HasOperatorDeclarations |= P.Tok.isAnyOperator();
@@ -5615,20 +5615,41 @@ static unsigned skipUntilMatchingRBrace(Parser &P, bool &HasPoundDirective,
       LastTokenWasFunc = P.Tok.is(tok::kw_func);
     }
 
-    HasNestedClassDeclarations |= P.Tok.is(tok::kw_class);
-
-    HasPoundSourceLocation |= P.Tok.isAny(tok::pound_sourceLocation,
-                                          tok::pound_line);
-    HasPoundDirective |= HasPoundSourceLocation;
-    HasPoundDirective |= P.Tok.isAny(tok::pound_if, tok::pound_else,
-                                     tok::pound_endif, tok::pound_elseif);
-
-    HasNestedTypeDeclarations |= P.Tok.isAny(tok::kw_class, tok::kw_struct,
-                                             tok::kw_enum, tok::kw_typealias,
-                                             tok::kw_protocol)
-                              || P.Tok.isContextualKeyword("actor");
-
-    if (P.consumeIf(tok::at_sign)) {
+    switch (P.Tok.getKind()) {
+    case tok::kw_class:
+      HasNestedClassDeclarations = true;
+      [[fallthrough]];
+    case tok::kw_struct:
+    case tok::kw_enum:
+    case tok::kw_typealias:
+    case tok::kw_protocol:
+      HasNestedTypeDeclarations = true;
+      break;
+    case tok::identifier:
+    case tok::contextual_keyword:
+      if (P.Tok.isContextualKeyword("actor"))
+        HasNestedTypeDeclarations = true;
+      break;
+    case tok::pound_sourceLocation:
+    case tok::pound_line:
+      HasPoundSourceLocation = true;
+      HasPoundDirective = true;
+      break;
+    case tok::pound_if:
+      HasPoundDirective = true;
+      ++OpenPoundIf;
+      break;
+    case tok::pound_endif:
+      HasPoundDirective = true;
+      if (OpenPoundIf != 0)
+        --OpenPoundIf;
+      break;
+    case tok::pound_else:
+    case tok::pound_elseif:
+      HasPoundDirective = true;
+      break;
+    case tok::at_sign:
+      P.consumeToken();
       if (P.Tok.is(tok::identifier)) {
         std::optional<DeclAttrKind> DK =
             DeclAttribute::getAttrKindFromString(P.Tok.getText());
@@ -5638,48 +5659,30 @@ static unsigned skipUntilMatchingRBrace(Parser &P, bool &HasPoundDirective,
         }
       }
       continue;
-    }
-
-    // HACK: Bail if we encounter what could potentially be a regex literal.
-    // This is necessary as:
-    // - We might encounter an invalid Swift token that might be valid in a
-    // regex.
-    // - Such a literal could contain a literal `}`, which should not be treated
-    // as an end brace.
-    // FIXME: We should be able to handle `/.../` regex literals in the lexer.
-    if (bareSlashRegexEnabled &&
-        P.L->isPotentialUnskippableBareSlashRegexLiteral(P.Tok)) {
-      HasPotentialRegexLiteral = true;
-      return OpenBraces;
-    }
-
-    // Match opening `#if` with closing `#endif` to match what the parser does,
-    // `#if` + `#endif` are considered stronger delimiters than `{` + `}`.
-    if (P.consumeIf(tok::pound_if)) {
-      OpenPoundIf += 1;
-      continue;
-    }
-    if (OpenPoundIf != 0) {
-      // We're in a `#if`, check to see if we've reached the end.
-      if (P.consumeIf(tok::pound_endif)) {
-        OpenPoundIf -= 1;
-        continue;
+    case tok::oper_prefix:
+    case tok::oper_binary_spaced:
+    case tok::oper_binary_unspaced:
+      // Regex checks still run inside #if and before matching braces.
+      if (bareSlashRegexEnabled &&
+          P.L->isPotentialUnskippableBareSlashRegexLiteral(P.Tok)) {
+        HasPotentialRegexLiteral = true;
+        return OpenBraces;
       }
-      // Consume the next token and continue iterating. We can swallow any
-      // amount of '{' and '}' while in the `#if`.
-      P.consumeToken();
-      continue;
-    }
-
-    if (P.consumeIf(tok::l_brace)) {
-      ++OpenBraces;
-      continue;
-    }
-    if (OpenBraces == 1 && P.Tok.is(tok::r_brace))
       break;
-    if (P.consumeIf(tok::r_brace)) {
-      --OpenBraces;
-      continue;
+    case tok::l_brace:
+      // #if/#endif are stronger delimiters than braces.
+      if (OpenPoundIf == 0)
+        ++OpenBraces;
+      break;
+    case tok::r_brace:
+      if (OpenPoundIf == 0) {
+        if (OpenBraces == 1)
+          return OpenBraces; // Leave the outer closing brace unconsumed.
+        --OpenBraces;
+      }
+      break;
+    default:
+      break;
     }
     P.consumeToken();
   }
