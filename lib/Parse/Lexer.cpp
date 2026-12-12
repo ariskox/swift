@@ -2077,13 +2077,36 @@ const char *Lexer::findEndOfCurlyQuoteStringLiteral(const char *Body,
   }
 }
 
+// Keep the large sub-lexer stack frame off the common negative path.
+static LLVM_ATTRIBUTE_NOINLINE bool
+hasUnbalancedBracesInRegex(const Lexer &Parent, LexerState Begin,
+                           LexerState End) {
+  Lexer L(Parent, Begin, End, /*EnableDiagnostics*/ false);
+
+  unsigned OpenBraces = 0;
+  while (L.peekNextToken().isNot(tok::eof)) {
+    Token Tok;
+    L.lex(Tok);
+    if (Tok.is(tok::l_brace))
+      OpenBraces += 1;
+    if (Tok.is(tok::r_brace)) {
+      if (OpenBraces == 0)
+        return true;
+      OpenBraces -= 1;
+    }
+  }
+
+  // If we have an unbalanced `{`, this is unskippable.
+  return OpenBraces != 0;
+}
+
 bool Lexer::isPotentialUnskippableBareSlashRegexLiteral(const Token &Tok) const {
   // A `/.../` regex literal may only start on a binary or prefix operator.
   if (Tok.isNot(tok::oper_prefix, tok::oper_binary_spaced,
                 tok::oper_binary_unspaced)) {
     return false;
   }
-  auto SlashIdx = Tok.getText().find("/");
+  auto SlashIdx = Tok.getText().find('/');
   if (SlashIdx == StringRef::npos)
     return false;
 
@@ -2112,24 +2135,9 @@ bool Lexer::isPotentialUnskippableBareSlashRegexLiteral(const Token &Tok) const 
   if (!EndPtr)
     return false;
 
-  Lexer L(*this, State(Tok.getLoc().getAdvancedLoc(Tok.getLength())),
-          State(getSourceLoc(EndPtr)), /*EnableDiagnostics*/ false);
-
-  unsigned OpenBraces = 0;
-  while (L.peekNextToken().isNot(tok::eof)) {
-    Token Tok;
-    L.lex(Tok);
-    if (Tok.is(tok::l_brace))
-      OpenBraces += 1;
-    if (Tok.is(tok::r_brace)) {
-      if (OpenBraces == 0)
-        return true;
-      OpenBraces -= 1;
-    }
-  }
-
-  // If we have an unbalanced `{`, this is unskippable.
-  return OpenBraces != 0;
+  return hasUnbalancedBracesInRegex(
+      *this, State(Tok.getLoc().getAdvancedLoc(Tok.getLength())),
+      State(getSourceLoc(EndPtr)));
 }
 
 const char *Lexer::tryScanRegexLiteral(const char *TokStart, bool MustBeRegex,
