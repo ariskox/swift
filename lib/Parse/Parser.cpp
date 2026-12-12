@@ -548,7 +548,8 @@ SourceLoc Parser::discardToken() {
 }
 
 SourceLoc Parser::consumeTokenWithoutFeedingReceiver() {
-  recordTokenHash(Tok);
+  if (CurrentTokenHash)
+    recordTokenHash(Tok);
   auto Loc = discardToken();
   PreviousLoc = Loc;
   return Loc;
