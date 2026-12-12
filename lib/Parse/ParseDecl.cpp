@@ -5602,7 +5602,8 @@ static unsigned skipUntilMatchingRBrace(Parser &P, bool &HasPoundDirective,
 
   unsigned OpenBraces = 1;
   unsigned OpenPoundIf = 0;
-
+  const bool bareSlashRegexEnabled =
+      P.Context.LangOpts.hasFeature(Feature::BareSlashRegexLiterals);
   bool LastTokenWasFunc = false;
 
   while ((OpenBraces != 0 || OpenPoundIf != 0) && P.Tok.isNot(tok::eof)) {
@@ -5646,7 +5647,8 @@ static unsigned skipUntilMatchingRBrace(Parser &P, bool &HasPoundDirective,
     // - Such a literal could contain a literal `}`, which should not be treated
     // as an end brace.
     // FIXME: We should be able to handle `/.../` regex literals in the lexer.
-    if (P.L->isPotentialUnskippableBareSlashRegexLiteral(P.Tok)) {
+    if (bareSlashRegexEnabled &&
+        P.L->isPotentialUnskippableBareSlashRegexLiteral(P.Tok)) {
       HasPotentialRegexLiteral = true;
       return OpenBraces;
     }

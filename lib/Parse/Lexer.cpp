@@ -2061,9 +2061,6 @@ const char *Lexer::findEndOfCurlyQuoteStringLiteral(const char *Body,
 }
 
 bool Lexer::isPotentialUnskippableBareSlashRegexLiteral(const Token &Tok) const {
-  if (!LangOpts.hasFeature(Feature::BareSlashRegexLiterals))
-    return false;
-
   // A `/.../` regex literal may only start on a binary or prefix operator.
   if (Tok.isNot(tok::oper_prefix, tok::oper_binary_spaced,
                 tok::oper_binary_unspaced)) {
