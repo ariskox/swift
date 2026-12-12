@@ -644,13 +644,30 @@ static bool advanceIfValidEscapedIdentifier(char const *&ptr, char const *end) {
   return advanceIf(ptr, end, isValidIdentifierEscapedCodePoint);
 }
 
+// Prototype: ASCII operator membership without UTF-8 decoding or memchr.
+static bool advanceIfASCIIOperator(char const *&ptr) {
+  switch (*ptr) {
+  case '/': case '=': case '-': case '+': case '*': case '%':
+  case '<': case '>': case '!': case '&': case '|': case '^':
+  case '~': case '.': case '?':
+    ++ptr;
+    return true;
+  default:
+    return false;
+  }
+}
+
 static bool advanceIfValidStartOfOperator(char const *&ptr,
                                           char const *end) {
+  if (static_cast<unsigned char>(*ptr) < 0x80)
+    return advanceIfASCIIOperator(ptr);
   return advanceIf(ptr, end, Identifier::isOperatorStartCodePoint);
 }
 
 static bool advanceIfValidContinuationOfOperator(char const *&ptr,
                                                  char const *end) {
+  if (static_cast<unsigned char>(*ptr) < 0x80)
+    return advanceIfASCIIOperator(ptr);
   return advanceIf(ptr, end, Identifier::isOperatorContinuationCodePoint);
 }
 
