@@ -218,7 +218,8 @@ void swift::Parser::CancellableBacktrackingScope::cancelBacktrack() {
 
   Backtrack = false;
   DT.commit();
-  TempReceiver.shouldTransfer = true;
+  if (TempReceiver)
+    TempReceiver->shouldTransfer = true;
 }
 
 /// Tokenizes a string literal, taking into account string interpolation.

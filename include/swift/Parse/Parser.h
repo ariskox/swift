@@ -426,11 +426,15 @@ public:
           savedConsumer.get()->receive(tok);
         }
       }
-    } TempReceiver;
+    };
+    std::optional<DelayedTokenReceiver> TempReceiver;
 
     BacktrackingScopeImpl(Parser &P)
-        : P(P), PP(P.getParserPosition()), DT(P.Diags),
-          TempReceiver(P.TokReceiver) { }
+        : P(P), PP(P.getParserPosition()), DT(P.Diags) {
+      // Only buffer tokens for replay if the source file collects them.
+      if (P.SF.shouldCollectTokens())
+        TempReceiver.emplace(P.TokReceiver);
+    }
 
   public:
     ~BacktrackingScopeImpl();
